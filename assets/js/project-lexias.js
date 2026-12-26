@@ -25,13 +25,57 @@ async function timeline(){
   const career=TIMELINE_ITEMS.slice().sort((a,b)=>a.id==='2019–Presente'?-1:b.id==='2019–Presente'?1:parseInt(b.id,10)-parseInt(a.id,10));
   const careerMap=Object.fromEntries(career.map(p=>[p.id,p]));
   let active=career[0].id,buttons=[];
+  const motionPreference=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const motionButton=el('button','path-motion');motionButton.type='button';
+  stage.parentElement.querySelector('.path-header > div').append(motionButton);
+  const ribbons=stage.querySelector('.path-ribbons');
+  const waves=Array.from(ribbons.querySelectorAll('.wave'));
+  const section=stage.closest('#timeline');
+  let motionOn=!motionPreference.matches,inView=true,frame=0,previous=0,elapsed=0,last=0;
+  const visualTiles={'2019–Presente':0,'2024–Presente':1,'2006–2018':2,'2016–2018':3,'2012–2016':4,'2006–2012':5,'2003–2005':6,'2000–2003':7,'1999–2000':8};
+  // Three translucent ribbons with independently travelling phases; the hit targets stay still.
+  function paint(t){
+    const time=t*.00037;
+    waves.forEach((wave,i)=>{
+      const top=[],bottom=[];
+      for(let x=0;x<=1200;x+=20){
+        const a=x/1200*Math.PI*3.7;
+        const y=112+Math.sin(a+time*(i%2?-1:1)+i*1.93)*(45+i*9)+Math.sin(a*.49-time*.65+i)*24+(i-1)*30;
+        const w=16+12*(.5+.5*Math.sin(a*.83-time+i*.9));
+        top.push(x+' '+(y-w).toFixed(1));bottom.push(x+' '+(y+w).toFixed(1));
+      }
+      wave.setAttribute('d','M'+top.join(' L')+' L'+bottom.reverse().join(' L')+' Z');
+    });
+  }
+  function shouldRun(){return motionOn&&inView&&!document.hidden;}
+  function tick(now){frame=0;if(!shouldRun()){previous=0;return;}if(!previous)previous=now;elapsed+=Math.min(80,now-previous);previous=now;if(now-last>=32){paint(elapsed);last=now;}frame=requestAnimationFrame(tick);}
+  function syncMotion(){
+    motionButton.textContent=motionOn?tr('Pause motion','Pausar movimento'):tr('Enable motion','Ativar movimento');
+    motionButton.setAttribute('aria-pressed',String(motionOn));section.classList.toggle('path-motion-paused',!shouldRun());
+    if(shouldRun()&&!frame){previous=0;frame=requestAnimationFrame(tick);}
+    else if(!shouldRun()&&frame){cancelAnimationFrame(frame);frame=0;previous=0;}
+  }
+  motionButton.addEventListener('click',()=>{motionOn=!motionOn;syncMotion();});
+  function preferenceChanged(){motionOn=!motionPreference.matches;syncMotion();}
+  if(motionPreference.addEventListener)motionPreference.addEventListener('change',preferenceChanged);else motionPreference.addListener(preferenceChanged);
+  document.addEventListener('visibilitychange',syncMotion);
+  if('IntersectionObserver' in window)new IntersectionObserver(entries=>{inView=entries[0].isIntersecting;syncMotion();},{threshold:0}).observe(section);
+  paint(0);syncMotion();
   const parts=p=>{const title=p.title[lang()],split=title.indexOf(' — ');const period=title.slice(0,split),rest=title.slice(split+3),divider=rest.indexOf(' · ');return {period,role:divider<0?rest:rest.slice(0,divider),company:divider<0?'':rest.slice(divider+3)};};
   function positionDetail(){if(window.matchMedia('(max-width:767px)').matches){const b=buttons.find(b=>b.dataset.id===active);if(b&&detail.parentElement!==b.parentElement)b.parentElement.append(detail);}else if(detail.previousElementSibling!==stage)stage.after(detail);}
   function choose(id){
     active=id;const p=careerMap[id],v=parts(p);
     buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.id===id)));
-    detail.replaceChildren(el('div','lexia-meta',v.period),el('div','path-company-heading',v.company),el('h3','lexia-title',v.role),el('p','lexia-description',p.body[lang()]));
-    const tags=el('div','lexia-tags');p.tags[lang()].split(' · ').forEach(t=>tags.append(el('span','',t)));detail.append(tags);
+    const picture=el('div','path-detail-image');
+    const tile=visualTiles[id]??0;
+    picture.style.setProperty('--tile-x',(tile%3)*50+'%');
+    picture.style.setProperty('--tile-y',Math.floor(tile/3)*50+'%');
+    picture.setAttribute('aria-hidden','true');
+    const visual=el('div','path-detail-visual');visual.setAttribute('aria-hidden','true');visual.append(picture);
+    const copy=el('div','path-detail-copy');
+    copy.append(el('div','lexia-meta',v.period),el('div','path-company-heading',v.company),el('h3','lexia-title',v.role),el('p','lexia-description',p.body[lang()]));
+    const tags=el('div','lexia-tags');p.tags[lang()].split(' · ').forEach(t=>tags.append(el('span','',t)));copy.append(tags);
+    detail.replaceChildren(visual,copy);
     positionDetail();
   }
   window.addEventListener('resize',positionDetail);
@@ -44,7 +88,7 @@ async function timeline(){
     });choose(active);
     document.getElementById('path-prev').setAttribute('aria-label',tr('Previous experiences','Experiências anteriores'));
     document.getElementById('path-next').setAttribute('aria-label',tr('Next experiences','Próximas experiências'));
-    mount.setAttribute('aria-label',tr('Career timeline','Trajetória profissional'));
+    mount.setAttribute('aria-label',tr('Career timeline','Trajetória profissional'));syncMotion();
   }
   render();
   const prev=document.getElementById('path-prev'),next=document.getElementById('path-next');
